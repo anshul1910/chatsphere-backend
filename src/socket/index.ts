@@ -5,6 +5,7 @@ import { Room } from "../models/room/room.model.js";
 import { verifyToken } from "../utils/jwt.js";
 import type { serializeMessage, serializeRoom } from "../utils/serializers.js";
 import { z } from "zod";
+import { addConnection, onlineAmong, removeConnection } from "./presence.js";
 
 export type MessagePayload = ReturnType<typeof serializeMessage>;
 export type RoomPayload = ReturnType<typeof serializeRoom>;
@@ -18,6 +19,8 @@ export interface ServerToClientEvents {
   "room:new": (room: RoomPayload) => void;
   "typing:start": (payload: TypingPayload) => void;
   "typing:stop": (payload: TypingPayload) => void;
+  "presence:snapshot": (payload: { onlineUserIds: string[] }) => void;
+  "presence:update": (payload: { userId: string; online: boolean }) => void;
 }
 
 export interface ClientToServerEvents {
@@ -49,6 +52,19 @@ export function getIO(): AppServer {
 const typingSchema = z.object({
   roomId: z.string().regex(/^[a-f\d]{24}$/i),
 });
+
+async function announceOffline(userId: string): Promise<void> {
+  try {
+    const rooms = await Room.find({ members: userId }).select("_id");
+    if (rooms.length === 0) return;
+
+    getIO()
+      .to(rooms.map((room) => roomChannel(room.id)))
+      .emit("presence:update", { userId, online: false });
+  } catch (error) {
+    console.error("Presence broadcast failed:", error);
+  }
+}
 
 export function initSocket(httpServer: HttpServer): AppServer {
   io = new Server(httpServer, {
@@ -86,11 +102,34 @@ export function initSocket(httpServer: HttpServer): AppServer {
     socket.on("typing:start", relayTyping("typing:start"));
     socket.on("typing:stop", relayTyping("typing:stop"));
 
+    let tracked = false;
+    socket.on("disconnect", () => {
+      if (!tracked) return;
+      removeConnection(userId, socket.id, () => void announceOffline(userId));
+    });
+
     try {
       await socket.join(userChannel(userId));
 
-      const rooms = await Room.find({ members: userId }).select("_id");
-      await socket.join(rooms.map((room) => roomChannel(room.id)));
+      const rooms = await Room.find({ members: userId }).select("_id members");
+      const channels = rooms.map((room) => roomChannel(room.id));
+      await socket.join(channels);
+
+      if (!socket.connected) return;
+
+      tracked = true;
+      const becameOnline = addConnection(userId, socket.id);
+      if (becameOnline && channels.length > 0) {
+        socket.to(channels).emit("presence:update", { userId, online: true });
+      }
+
+      const peerIds = new Set(
+        rooms.flatMap((room) => room.members.map(String)),
+      );
+      peerIds.delete(userId);
+      socket.emit("presence:snapshot", {
+        onlineUserIds: onlineAmong([...peerIds]),
+      });
     } catch (error) {
       console.error("Socket setup failed:", error);
       socket.disconnect(true);

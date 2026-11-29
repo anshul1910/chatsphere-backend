@@ -11,6 +11,7 @@ import {
 import { getUserId } from "../../utils/getUserId.js";
 import type { MessageDocument } from "../../models/message/message.model.js";
 import { getIO, roomChannel, userChannel } from "../../socket/index.js";
+import { isOnline } from "../../socket/presence.js";
 
 type WithMembers = {
   members: UserDocument[];
@@ -25,12 +26,22 @@ function announceNewRoom(
 
   for (const member of room.members) {
     io.in(userChannel(member.id)).socketsJoin(roomChannel(room.id));
+    if (member.id === creatorId) continue;
 
-    if (member.id !== creatorId) {
-      io.to(userChannel(member.id)).emit(
-        "room:new",
-        serializeRoom(room, member.id),
-      );
+    io.to(userChannel(member.id)).emit(
+      "room:new",
+      serializeRoom(room, member.id),
+    );
+
+    io.to(userChannel(member.id)).emit("presence:update", {
+      userId: creatorId,
+      online: true,
+    });
+    if (isOnline(member.id)) {
+      io.to(userChannel(creatorId)).emit("presence:update", {
+        userId: member.id,
+        online: true,
+      });
     }
   }
 }
