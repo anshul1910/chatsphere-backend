@@ -4,16 +4,26 @@ import { env } from "../config/env.js";
 import { Room } from "../models/room/room.model.js";
 import { verifyToken } from "../utils/jwt.js";
 import type { serializeMessage, serializeRoom } from "../utils/serializers.js";
+import { z } from "zod";
 
 export type MessagePayload = ReturnType<typeof serializeMessage>;
 export type RoomPayload = ReturnType<typeof serializeRoom>;
 
+export interface TypingPayload {
+  roomId: string;
+  userId: string;
+}
 export interface ServerToClientEvents {
   "message:new": (message: MessagePayload) => void;
   "room:new": (room: RoomPayload) => void;
+  "typing:start": (payload: TypingPayload) => void;
+  "typing:stop": (payload: TypingPayload) => void;
 }
 
-export type ClientToServerEvents = Record<never, never>;
+export interface ClientToServerEvents {
+  "typing:start": (payload: { roomId: string }) => void;
+  "typing:stop": (payload: { roomId: string }) => void;
+}
 
 interface SocketData {
   userId: string;
@@ -36,6 +46,10 @@ export function getIO(): AppServer {
   return io;
 }
 
+const typingSchema = z.object({
+  roomId: z.string().regex(/^[a-f\d]{24}$/i),
+});
+
 export function initSocket(httpServer: HttpServer): AppServer {
   io = new Server(httpServer, {
     cors: { origin: env.CLIENT_URL, credentials: true },
@@ -57,6 +71,20 @@ export function initSocket(httpServer: HttpServer): AppServer {
 
   io.on("connection", async (socket) => {
     const { userId } = socket.data;
+
+    const relayTyping =
+      (event: "typing:start" | "typing:stop") => (payload: unknown) => {
+        const parsed = typingSchema.safeParse(payload);
+        if (!parsed.success) return;
+
+        const channel = roomChannel(parsed.data.roomId);
+        if (!socket.rooms.has(channel)) return;
+
+        socket.to(channel).emit(event, { roomId: parsed.data.roomId, userId });
+      };
+
+    socket.on("typing:start", relayTyping("typing:start"));
+    socket.on("typing:stop", relayTyping("typing:stop"));
 
     try {
       await socket.join(userChannel(userId));
