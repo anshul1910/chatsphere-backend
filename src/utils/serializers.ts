@@ -62,6 +62,7 @@ interface MessageWithSender {
   room: Types.ObjectId;
   sender: UserDocument;
   content: string;
+  readBy: { user: Types.ObjectId; readAt: Date }[];
   createdAt: Date;
 }
 
@@ -71,6 +72,10 @@ export function serializeMessage(message: MessageWithSender) {
     roomId: message.room.toString(),
     sender: serializeUser(message.sender),
     content: message.content,
+    readBy: message.readBy.map((receipt) => ({
+      userId: receipt.user.toString(),
+      readAt: receipt.readAt,
+    })),
     createdAt: message.createdAt,
   };
 }

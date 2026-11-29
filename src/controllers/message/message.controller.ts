@@ -63,3 +63,42 @@ export async function listMessages(req: Request, res: Response) {
     hasMore,
   });
 }
+
+export async function markRoomRead(req: Request, res: Response) {
+  const me = getUserId(req);
+  const { roomId } = roomIdParamSchema.parse(req.params);
+
+  await assertMember(roomId, me);
+
+  const latest = await Message.findOne({ room: roomId })
+    .sort({ _id: -1 })
+    .select("_id");
+
+  if (!latest) {
+    res.json({ success: true });
+    return;
+  }
+
+  const readAt = new Date();
+
+  const result = await Message.updateMany(
+    {
+      room: roomId,
+      _id: { $lte: latest._id },
+      sender: { $ne: me },
+      "readBy.user": { $ne: me },
+    },
+    { $push: { readBy: { user: me, readAt } } },
+  );
+
+  if (result.modifiedCount > 0) {
+    getIO().to(roomChannel(roomId)).emit("messages:read", {
+      roomId,
+      userId: me,
+      upToMessageId: latest.id,
+      readAt: readAt.toISOString(),
+    });
+  }
+
+  res.json({ success: true });
+}
