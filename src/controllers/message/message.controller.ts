@@ -10,6 +10,7 @@ import {
   roomIdParamSchema,
   sendMessageSchema,
 } from "../../validators/message/message.validator.js";
+import { getIO, roomChannel } from "../../socket/index.js";
 
 type WithSender = { sender: UserDocument };
 
@@ -29,8 +30,12 @@ export async function sendMessage(req: Request, res: Response) {
 
   await Room.updateOne({ _id: roomId }, { lastMessage: created._id });
 
-  const message = await created.populate<WithSender>("sender");
-  res.status(201).json({ success: true, message: serializeMessage(message) });
+  const populated = await created.populate<WithSender>("sender");
+  const message = serializeMessage(populated);
+
+  getIO().to(roomChannel(roomId)).emit("message:new", message);
+
+  res.status(201).json({ success: true, message });
 }
 
 export async function listMessages(req: Request, res: Response) {

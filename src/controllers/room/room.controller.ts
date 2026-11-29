@@ -10,11 +10,30 @@ import {
 } from "../../validators/room/room.validator.js";
 import { getUserId } from "../../utils/getUserId.js";
 import type { MessageDocument } from "../../models/message/message.model.js";
+import { getIO, roomChannel, userChannel } from "../../socket/index.js";
 
 type WithMembers = {
   members: UserDocument[];
   lastMessage: MessageDocument | null;
 };
+
+function announceNewRoom(
+  room: Parameters<typeof serializeRoom>[0],
+  creatorId: string,
+): void {
+  const io = getIO();
+
+  for (const member of room.members) {
+    io.in(userChannel(member.id)).socketsJoin(roomChannel(room.id));
+
+    if (member.id !== creatorId) {
+      io.to(userChannel(member.id)).emit(
+        "room:new",
+        serializeRoom(room, member.id),
+      );
+    }
+  }
+}
 
 export async function createDm(req: Request, res: Response) {
   const me = getUserId(req);
@@ -28,6 +47,7 @@ export async function createDm(req: Request, res: Response) {
   }
 
   const dmKey = [me, userId].sort().join("_");
+  const existed = await Room.exists({ dmKey });
 
   const room = await Room.findOneAndUpdate(
     { dmKey },
@@ -36,6 +56,8 @@ export async function createDm(req: Request, res: Response) {
   ).populate<WithMembers>(["members", "lastMessage"]);
 
   if (!room) throw new AppError(500, "Could not open the chat");
+
+  if (!existed) announceNewRoom(room, me);
 
   res.json({ success: true, room: serializeRoom(room, me) });
 }
@@ -61,6 +83,8 @@ export async function createGroup(req: Request, res: Response) {
     createdBy: me,
   });
   const room = await created.populate<WithMembers>(["members", "lastMessage"]);
+
+  announceNewRoom(room, me);
 
   res.status(201).json({ success: true, room: serializeRoom(room, me) });
 }
