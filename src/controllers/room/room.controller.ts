@@ -8,13 +8,13 @@ import {
   createGroupSchema,
   roomIdParamSchema,
 } from "../../validators/room/room.validator.js";
+import { getUserId } from "../../utils/getUserId.js";
+import type { MessageDocument } from "../../models/message/message.model.js";
 
-type WithMembers = { members: UserDocument[] };
-
-function getUserId(req: Request): string {
-  if (!req.userId) throw new AppError(401, "Not authenticated");
-  return req.userId;
-}
+type WithMembers = {
+  members: UserDocument[];
+  lastMessage: MessageDocument | null;
+};
 
 export async function createDm(req: Request, res: Response) {
   const me = getUserId(req);
@@ -33,7 +33,7 @@ export async function createDm(req: Request, res: Response) {
     { dmKey },
     { $setOnInsert: { isGroup: false, members: [me, userId], createdBy: me } },
     { upsert: true, new: true },
-  ).populate<WithMembers>("members");
+  ).populate<WithMembers>(["members", "lastMessage"]);
 
   if (!room) throw new AppError(500, "Could not open the chat");
 
@@ -60,7 +60,7 @@ export async function createGroup(req: Request, res: Response) {
     members: [me, ...others],
     createdBy: me,
   });
-  const room = await created.populate<WithMembers>("members");
+  const room = await created.populate<WithMembers>(["members", "lastMessage"]);
 
   res.status(201).json({ success: true, room: serializeRoom(room, me) });
 }
@@ -70,7 +70,7 @@ export async function listMyRooms(req: Request, res: Response) {
 
   const rooms = await Room.find({ members: me })
     .sort({ updatedAt: -1 })
-    .populate<WithMembers>("members");
+    .populate<WithMembers>(["members", "lastMessage"]);
 
   res.json({
     success: true,
@@ -85,7 +85,7 @@ export async function getRoomById(req: Request, res: Response) {
   const room = await Room.findOne({
     _id: id,
     members: me,
-  }).populate<WithMembers>("members");
+  }).populate<WithMembers>(["members", "lastMessage"]);
   if (!room) throw new AppError(404, "Room not found");
 
   res.json({ success: true, room: serializeRoom(room, me) });

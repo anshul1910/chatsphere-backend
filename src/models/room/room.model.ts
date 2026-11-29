@@ -11,6 +11,7 @@ const roomSchema = new Schema(
     isGroup: { type: Boolean, required: true, default: false },
     members: [{ type: Schema.Types.ObjectId, ref: "User", required: true }],
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    lastMessage: { type: Schema.Types.ObjectId, ref: "Message", default: null },
     dmKey: { type: String, unique: true, sparse: true },
   },
   { timestamps: true },

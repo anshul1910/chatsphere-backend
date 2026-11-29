@@ -1,5 +1,6 @@
 import type { UserDocument } from "../models/user/user.model.js";
 import type { Types } from "mongoose";
+import type { MessageDocument } from "../models/message/message.model.js";
 
 // What a user sees about THEMSELVES
 export function serializeSelf(user: UserDocument) {
@@ -25,6 +26,7 @@ interface PopulatedRoom {
   name: string;
   isGroup: boolean;
   members: UserDocument[];
+  lastMessage: MessageDocument | null;
   createdBy: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -42,8 +44,33 @@ export function serializeRoom(room: PopulatedRoom, viewerId: string) {
     name: partner ? partner.username : room.name,
     avatar: partner ? partner.avatar : "",
     members: room.members.map(serializeUser),
+    lastMessage: room.lastMessage
+      ? {
+          id: room.lastMessage.id,
+          content: room.lastMessage.content,
+          senderId: room.lastMessage.sender.toString(),
+          createdAt: room.lastMessage.createdAt,
+        }
+      : null,
     createdBy: room.createdBy.toString(),
     createdAt: room.createdAt,
     updatedAt: room.updatedAt,
+  };
+}
+interface MessageWithSender {
+  id: string;
+  room: Types.ObjectId;
+  sender: UserDocument;
+  content: string;
+  createdAt: Date;
+}
+
+export function serializeMessage(message: MessageWithSender) {
+  return {
+    id: message.id,
+    roomId: message.room.toString(),
+    sender: serializeUser(message.sender),
+    content: message.content,
+    createdAt: message.createdAt,
   };
 }
