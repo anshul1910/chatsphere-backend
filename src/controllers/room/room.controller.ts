@@ -12,6 +12,7 @@ import { getUserId } from "../../utils/getUserId.js";
 import type { MessageDocument } from "../../models/message/message.model.js";
 import { getIO, roomChannel, userChannel } from "../../socket/index.js";
 import { isOnline } from "../../socket/presence.js";
+import { getUnreadCounts } from "../../utils/unreadCounts.js";
 
 type WithMembers = {
   members: UserDocument[];
@@ -70,7 +71,11 @@ export async function createDm(req: Request, res: Response) {
 
   if (!existed) announceNewRoom(room, me);
 
-  res.json({ success: true, room: serializeRoom(room, me) });
+  const counts = await getUnreadCounts([room.id], me);
+  res.json({
+    success: true,
+    room: serializeRoom(room, me, counts.get(room.id) ?? 0),
+  });
 }
 
 export async function createGroup(req: Request, res: Response) {
@@ -107,9 +112,16 @@ export async function listMyRooms(req: Request, res: Response) {
     .sort({ updatedAt: -1 })
     .populate<WithMembers>(["members", "lastMessage"]);
 
+  const counts = await getUnreadCounts(
+    rooms.map((room) => room.id),
+    me,
+  );
+
   res.json({
     success: true,
-    rooms: rooms.map((room) => serializeRoom(room, me)),
+    rooms: rooms.map((room) =>
+      serializeRoom(room, me, counts.get(room.id) ?? 0),
+    ),
   });
 }
 
@@ -123,5 +135,9 @@ export async function getRoomById(req: Request, res: Response) {
   }).populate<WithMembers>(["members", "lastMessage"]);
   if (!room) throw new AppError(404, "Room not found");
 
-  res.json({ success: true, room: serializeRoom(room, me) });
+  const counts = await getUnreadCounts([room.id], me);
+  res.json({
+    success: true,
+    room: serializeRoom(room, me, counts.get(room.id) ?? 0),
+  });
 }

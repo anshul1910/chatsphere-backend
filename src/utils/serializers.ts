@@ -33,7 +33,11 @@ interface PopulatedRoom {
 }
 
 // A DM has no name of its own: it takes the other person's name and photo
-export function serializeRoom(room: PopulatedRoom, viewerId: string) {
+export function serializeRoom(
+  room: PopulatedRoom,
+  viewerId: string,
+  unreadCount = 0,
+) {
   const partner = room.isGroup
     ? undefined
     : room.members.find((member) => member.id !== viewerId);
@@ -52,6 +56,7 @@ export function serializeRoom(room: PopulatedRoom, viewerId: string) {
           createdAt: room.lastMessage.createdAt,
         }
       : null,
+    unreadCount,
     createdBy: room.createdBy.toString(),
     createdAt: room.createdAt,
     updatedAt: room.updatedAt,
